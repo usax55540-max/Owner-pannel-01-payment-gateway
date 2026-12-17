@@ -6,6 +6,11 @@
 # Optional Telegram alerts (env):
 #   TG_BOT_TOKEN=...  TG_CHAT_ID=...
 #   DATABASE_URL=sqlite:///./gatewayx.db   (default)
+#
+# Secret direct-entry panel:
+#   <your-server-url>/ownervanshx008   -> opens the owner panel automatically,
+#   no need to type the owner key. Change OWNER_SECRET_PATH below if you want
+#   a different secret word.
 
 import hashlib
 import os
@@ -16,7 +21,7 @@ import time
 import urllib.parse
 import urllib.request
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
@@ -34,6 +39,10 @@ MAX_USERS = 6
 OFFLINE_AFTER_SEC = 120   # itni der heartbeat na aaye to offline
 ORDER_TTL_MIN = 15        # order kitne minute tak pending rahe
 
+# Secret path jo seedha owner panel khol de, bina key type kiye.
+# Chaho to isse apna khud ka secret word bana lo.
+OWNER_SECRET_PATH = os.environ.get("OWNER_SECRET_PATH", "ownervanshx008")
+
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
@@ -43,7 +52,8 @@ Base = declarative_base()
 
 
 def now():
-    return datetime.utcnow()
+    # UTC time (naive datetime, database me ek hi format rahe)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def sha(s: str) -> str:
@@ -465,22 +475,16 @@ def owner_user_action(user_id: int, action: str, db: DBSession = Depends(get_db)
     elif action == "revoke-key":
         u.api_key_hash = None
         u.api_key_hint = None
+    elif action == "new-key":
+        key = "gx_" + secrets.token_urlsafe(24)
+        u.api_key_hash = sha(key)
+        u.api_key_hint = key[-4:]
+        db.commit()
+        return {"api_key": key, "username": u.username}
     else:
-        raise HTTPException(400, "action: approve | block | unblock | revoke-key")
+        raise HTTPException(400, "action: approve | block | unblock | revoke-key | new-key")
     db.commit()
     return {"ok": True, "status": u.status}
-
-
-@app.post("/owner/users/{user_id}/new-key", dependencies=[Depends(owner_auth)])
-def owner_new_key(user_id: int, db: DBSession = Depends(get_db)):
-    u = db.get(User, user_id)
-    if not u:
-        raise HTTPException(404, "user nahi mila")
-    key = "gx_" + secrets.token_urlsafe(24)
-    u.api_key_hash = sha(key)
-    u.api_key_hint = key[-4:]
-    db.commit()
-    return {"api_key": key, "username": u.username}
 
 
 @app.get("/owner/payments", dependencies=[Depends(owner_auth)])
@@ -526,6 +530,7 @@ OWNER_HTML = r"""<!doctype html>
 <style>
   :root{--bg:#000;--panel:#0b0b0b;--line:#1f1f1f;--txt:#f5f5f5;--sub:#8a8a8a;--green:#22c55e;--red:#ef4444}
   *{box-sizing:border-box}
+  .hidden{display:none !important}
   body{margin:0;background:var(--bg);color:var(--txt);font-family:Inter,system-ui,Segoe UI,Roboto,sans-serif}
   header{display:flex;align-items:center;gap:12px;padding:18px 26px;border-bottom:1px solid var(--line)}
   .logo{width:34px;height:34px;border-radius:10px;background:conic-gradient(from 0deg,var(--green),#fff,var(--green));
@@ -557,7 +562,6 @@ OWNER_HTML = r"""<!doctype html>
          border-radius:10px;display:none;z-index:9}
   #login{min-height:100vh;display:flex;align-items:center;justify-content:center}
   #login .card{width:320px;text-align:center}
-  .hidden{display:none}
 </style>
 </head>
 <body>
@@ -565,7 +569,8 @@ OWNER_HTML = r"""<!doctype html>
   <div class="card">
     <div class="logo" style="margin:0 auto 14px"></div>
     <h2>Owner Key</h2>
-    <input id="ok" type="password" placeholder="owner key" style="width:100%;text-align:center">
+    <input id="ok" type="password" placeholder="owner key" style="width:100%;text-align:center"
+           onkeydown="if(event.key==='Enter')login()">
     <div style="margin-top:12px"><button class="go" style="width:100%" onclick="login()">Enter</button></div>
   </div>
 </div>
@@ -612,7 +617,8 @@ OWNER_HTML = r"""<!doctype html>
 <div class="toast" id="toast"></div>
 
 <script>
-let OK = sessionStorage.getItem('gx_ok') || '';
+let OK = sessionStorage.getItem('gx_ok') || '__AUTO_OWNER_KEY__';
+let started = false;
 
 function toast(m, ok=true){
   const t=document.getElementById('toast');
@@ -637,7 +643,10 @@ async function login(){
 function enter(){
   document.getElementById('login').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
-  refresh(); setInterval(refresh, 2000);
+  if(started) return;
+  started = true;
+  refresh();
+  setInterval(refresh, 2000);
 }
 function show(id, data){
   const el=document.getElementById(id);
@@ -662,14 +671,14 @@ async function refresh(){
         <td><span class="pill ${u.online?'on':'off'}">${u.online?'Online':'Offline'}</span></td>
         <td>${esc(u.payments_count)}</td>
         <td>${esc(u.total_amount)}</td>
-        <td class="row">
+        <td><div class="row">
           ${u.status==='pending' ? `<button class="go" onclick="act(${u.id},'approve')">Approve</button>` : ''}
           ${u.status==='blocked'
               ? `<button onclick="act(${u.id},'unblock')">Unblock</button>`
               : `<button class="danger" onclick="act(${u.id},'block')">Block</button>`}
           <button onclick="newKey(${u.id}, '${esc(u.username)}')">New key</button>
           <button onclick="act(${u.id},'revoke-key')">Revoke</button>
-        </td>
+        </div></td>
       </tr>`).join('') || '<tr><td colspan="7" style="color:var(--sub)">Abhi koi user nahi.</td></tr>';
   }catch(e){}
 }
@@ -683,6 +692,7 @@ async function newKey(id, name){
     const r = await call(`/owner/users/${id}/new-key`, {method:'POST'});
     show('userOut', {user: name, api_key: r.api_key, note: 'Ye key ek baar dikhti hai'});
     toast('Nayi key bani');
+    refresh();
   }catch(e){ toast(e.message, false); }
 }
 
@@ -704,7 +714,10 @@ async function userPayments(){
   }catch(e){ toast(e.message, false); }
 }
 
-if(OK){ enter(); }
+// Pehle se login hai to seedha dashboard
+if(OK){
+  call('/owner/summary').then(enter).catch(()=>{ sessionStorage.removeItem('gx_ok'); OK=''; });
+}
 </script>
 </body>
 </html>
@@ -713,7 +726,21 @@ if(OK){ enter(); }
 
 @app.get("/owner", response_class=HTMLResponse)
 def owner_page():
-    return OWNER_HTML
+    # Normal link: koi auto-key nahi, manually owner key daalni padegi.
+    return OWNER_HTML.replace("'__AUTO_OWNER_KEY__'", "''")
+
+
+@app.get(f"/{OWNER_SECRET_PATH}", response_class=HTMLResponse)
+def owner_secret_page():
+    """
+    Secret direct-entry link: <server-url>/ownervanshx008
+    Isme OWNER_KEY server-side khud fill ho jaata hai, isliye panel seedha
+    khul jaata hai, key type karne ki zaroorat nahi padti.
+    Sirf jisko ye secret URL pata hai wahi isse use kar sakta hai, isliye
+    is link ko kisi ke sath share mat karo.
+    """
+    auto_html = OWNER_HTML.replace("'__AUTO_OWNER_KEY__'", repr(OWNER_KEY))
+    return auto_html
 
 
 @app.get("/")
