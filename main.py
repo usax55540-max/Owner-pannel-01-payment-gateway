@@ -22,7 +22,9 @@ from sqlalchemy.orm import Session as DBSession, declarative_base, sessionmaker
 # ================= DATABASE (Supabase Postgres hardcoded) =================
 DATABASE_URL = "postgresql+psycopg2://postgres.kickgoxoithdppjkmwgm:Vanshx6942x@aws-1-eu-central-1.pooler.supabase.com:5432/postgres"
 
-OWNER_KEY = os.environ.get("OWNER_KEY", "change-me-owner-key")
+# ================= OWNER KEY (Hardcoded) =================
+OWNER_KEY = "vanshx6942"
+
 TG_BOT_TOKEN = os.environ.get("TG_BOT_TOKEN", "")
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "")
 MAX_USERS = 6
