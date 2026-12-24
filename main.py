@@ -19,10 +19,10 @@ from sqlalchemy import (Boolean, Column, DateTime, Float, ForeignKey, Integer,
                         String, Text, UniqueConstraint, create_engine)
 from sqlalchemy.orm import Session as DBSession, declarative_base, sessionmaker
 
-# ================= DATABASE (Supabase Postgres hardcoded) =================
-DATABASE_URL = "postgresql+psycopg2://postgres.kickgoxoithdppjkmwgm:Vanshx6942x@aws-1-eu-central-1.pooler.supabase.com:5432/postgres"
+# ================= NEW SUPABASE DATABASE =================
+DATABASE_URL = "postgresql+psycopg2://postgres.zpqqcxuinprhhifawrgp:vanshx6942x@aws-1-eu-west-1.pooler.supabase.com:5432/postgres"
 
-# ================= OWNER KEY (Hardcoded) =================
+# ================= OWNER KEY =================
 OWNER_KEY = "vanshx6942"
 
 TG_BOT_TOKEN = os.environ.get("TG_BOT_TOKEN", "")
